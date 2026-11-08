@@ -1,0 +1,45 @@
+name: Build Sunsetter (macOS AU + VST3)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Faust
+        run: brew install faust
+
+      - name: "Configure (universal binary: Apple Silicon + Intel)"
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: cmake --build build --config Release -j 4
+
+      - name: Ad-hoc sign for local use
+        run: |
+          cd build/Sunsetter_artefacts/Release
+          codesign --force --deep --sign - AU/Sunsetter.component
+          codesign --force --deep --sign - VST3/Sunsetter.vst3
+
+      - name: Validate the Audio Unit with Apple's auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/Sunsetter_artefacts/Release/AU/Sunsetter.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aufx Snst Jclk
+
+      - name: Package
+        run: |
+          mkdir dist
+          cd build/Sunsetter_artefacts/Release
+          ditto -c -k --keepParent AU/Sunsetter.component "$GITHUB_WORKSPACE/dist/Sunsetter.component.zip"
+          ditto -c -k --keepParent VST3/Sunsetter.vst3     "$GITHUB_WORKSPACE/dist/Sunsetter.vst3.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sunsetter-macOS
+          path: dist/
