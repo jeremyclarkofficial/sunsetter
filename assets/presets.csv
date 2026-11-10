@@ -1,0 +1,4 @@
+Preset,L_Type,L_PreDelay,L_Size,L_Decay,L_Dry,L_Wet,LM_Type,LM_PreDelay,LM_Size,LM_Decay,LM_Dry,LM_Wet,HM_Type,HM_PreDelay,HM_Size,HM_Decay,HM_Dry,HM_Wet,H_Type,H_PreDelay,H_Size,H_Decay,H_Dry,H_Wet,HarmonicDrive,HarmonicGain,HarmonicMix
+Default,,,,,,,,,,,,,,,,,,,,,,,,,,,
+Example - Shimmer Air,Room,0,30,20,100,0,Hall,20,50,45,100,20,Shimmer,40,70,70,100,60,Shimmer,40,70,75,100,50,0,-6,100
+Example - Low Bloom,Hall,10,80,70,100,60,Lush,10,60,55,100,40,Room,0,40,30,100,15,Room,0,30,20,100,0,20,-8,100
