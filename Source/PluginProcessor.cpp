@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "BinaryData.h"
 
 ParamCollector SunsetterProcessor::collect (SunsetterDSP& d)
 {
@@ -52,6 +53,88 @@ SunsetterProcessor::SunsetterProcessor()
 {
     for (const auto& p : collector.params)
         links.push_back ({ state.getRawParameterValue (p.id), p.zone });
+
+    loadPresets();
+}
+
+// presets.csv: first row = "Preset" then parameter IDs (or DAW names, e.g. "L Pre-Delay").
+// Each further row is one preset. Empty cells use the plugin's default value.
+// Type cells take a name (Room, Plate, Hall, Lush, Shimmer) or a number 0-4.
+void SunsetterProcessor::loadPresets()
+{
+    const auto text = juce::String::fromUTF8 (BinaryData::presets_csv, BinaryData::presets_csvSize);
+    auto lines = juce::StringArray::fromLines (text);
+    lines.removeEmptyStrings();
+    if (lines.isEmpty()) return;
+
+    auto splitRow = [] (const juce::String& line)
+    {
+        juce::StringArray cells;
+        cells.addTokens (line, ",", "\"");
+        for (auto& c : cells) c = c.trim().unquoted().trim();
+        return cells;
+    };
+
+    // map each header cell to a parameter ID
+    const auto header = splitRow (lines[0]);
+    std::vector<juce::String> columnIDs;
+    for (int i = 0; i < header.size(); ++i)
+    {
+        juce::String match;
+        for (auto* p : getParameters())
+            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+                if (header[i].equalsIgnoreCase (rp->getParameterID()) || header[i].equalsIgnoreCase (rp->getName (64)))
+                    match = rp->getParameterID();
+        columnIDs.push_back (match);
+    }
+
+    for (int row = 1; row < lines.size(); ++row)
+    {
+        const auto cells = splitRow (lines[row]);
+        if (cells.isEmpty() || cells[0].isEmpty()) continue;
+        Preset preset { cells[0], {} };
+        for (int i = 1; i < cells.size() && i < (int) columnIDs.size(); ++i)
+            if (columnIDs[(size_t) i].isNotEmpty() && cells[i].isNotEmpty())
+                preset.values[columnIDs[(size_t) i]] = cells[i];
+        presets.push_back (preset);
+    }
+}
+
+const juce::String SunsetterProcessor::getProgramName (int index)
+{
+    if (juce::isPositiveAndBelow (index, (int) presets.size())) return presets[(size_t) index].name;
+    return index == 0 ? "Default" : juce::String();
+}
+
+void SunsetterProcessor::setCurrentProgram (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) presets.size())) return;
+    currentPreset = index;
+    const auto& preset = presets[(size_t) index];
+
+    for (auto* p : getParameters())
+    {
+        auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p);
+        if (rp == nullptr) continue;
+
+        float norm = rp->getDefaultValue();
+        auto it = preset.values.find (rp->getParameterID());
+        if (it != preset.values.end())
+        {
+            if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (rp))
+            {
+                int idx = choice->choices.indexOf (it->second, true);
+                if (idx < 0) idx = it->second.getIntValue();
+                norm = rp->convertTo0to1 ((float) juce::jlimit (0, choice->choices.size() - 1, idx));
+            }
+            else
+            {
+                const auto range = rp->getNormalisableRange();
+                norm = rp->convertTo0to1 (range.snapToLegalValue (it->second.getFloatValue()));
+            }
+        }
+        rp->setValueNotifyingHost (norm);
+    }
 }
 
 bool SunsetterProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
