@@ -8,9 +8,12 @@ harmonic saturator (Drive 40%, Gain -10.8 dB, Mix 100%).
 
 | File | What it is |
 |---|---|
-| `Sunsetter.dsp` | The whole plugin. This is the only file you edit. |
-| `CMakeLists.txt` | Turns the .dsp into an AU / VST3 using JUCE. |
-| `Source/JuceLibraryCode/JuceHeader.h` | Small glue file the build needs. Leave it alone. |
+| `Sunsetter.dsp` | The sound: every control, range and default. |
+| `assets/` | The artwork (background, knob bodies and pointers) and the Lexend font. |
+| `Source/Layout.h` | Where each knob sits on the background (generated from the Canva layout). |
+| `Source/PluginEditor.*` | Draws the artwork, turns the knobs, shows Type names and value readouts. |
+| `Source/PluginProcessor.*`, `ParamCollector.h`, `faust-arch.h` | Connect the DSP to the DAW. Parameters are read from `Sunsetter.dsp` automatically. |
+| `CMakeLists.txt` | Build recipe. Bump `VERSION` when you rebuild so DAWs rescan. |
 | `.github/workflows/build.yml` | Builds and validates the Mac AU on GitHub's servers. |
 
 ## Hear it right now (no install)
@@ -49,6 +52,13 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
+## Using the interface
+
+Drag a knob up or down to turn it (hold Shift for fine control), scroll over it, or
+double-click to reset it to its default. Type knobs click between Room, Plate, Hall,
+Lush and Shimmer, and show the name underneath. Values appear above a knob while you
+drag it.
+
 ## Controls
 
 Per band (L, LM, HM, H): **Type** (Room, Plate, Hall, Lush, Shimmer), **Pre-Delay**
@@ -59,5 +69,6 @@ The crossover points are constants at the top of `Sunsetter.dsp`.
 ## Licensing note
 
 The reverb engine (`re.jpverb`) is GPL and JUCE is AGPL for non-commercial use.
+Lexend is under the SIL Open Font License (`assets/Lexend-OFL.txt`), which allows embedding.
 That is fine for personal use. Selling the plugin would need a JUCE license
 and a non-GPL reverb.
