@@ -1,74 +1,75 @@
 # Sunsetter: Multi Band Reverb
 
-A Faust rebuild of the Sunsetter design: a 4-band split (200 / 700 / 2000 Hz, 12 dB/oct)
-feeding one reverb per band (L: Hall, LM: Lush, HM: Shimmer, H: Hall), summed into a
-harmonic saturator (Drive 40%, Gain -10.8 dB, Mix 100%).
+A free multi-band reverb by **2182kHz**. Sunsetter splits your audio into four bands
+(200 / 700 / 2000 Hz crossovers) and gives each band its own reverb, so you can, for
+example, keep the low end tight and dry while the top end shimmers. The four bands are
+summed into a harmonic saturator for warmth and glue.
 
-## Files
+Formats: Audio Unit and VST3 (macOS).
 
-| File | What it is |
+## Controls
+
+Per band (L, LM, HM, H):
+
+| Control | Range |
 |---|---|
-| `Sunsetter.dsp` | The sound: every control, range and default. |
-| `assets/` | The artwork (background, knob bodies and pointers) and the Lexend font. |
-| `Source/Layout.h` | Where each knob sits on the background (generated from the Canva layout). |
-| `Source/PluginEditor.*` | Draws the artwork, turns the knobs, shows Type names and value readouts. |
-| `Source/PluginProcessor.*`, `ParamCollector.h`, `faust-arch.h` | Connect the DSP to the DAW. Parameters are read from `Sunsetter.dsp` automatically. |
-| `CMakeLists.txt` | Build recipe. Bump `VERSION` when you rebuild so DAWs rescan. |
-| `.github/workflows/build.yml` | Builds and validates the Mac AU on GitHub's servers. |
+| Type | Room, Plate, Hall, Lush, Shimmer |
+| Pre-Delay | 0 to 500 ms |
+| Size | 0 to 100% |
+| Decay | 0 to 100% (about 0.3 s to 12 s) |
+| Dry / Wet | 0 to 100% each |
 
-## Hear it right now (no install)
+Global: **Harmonic Drive** (0 to 100%), **Harmonic Gain** (-24 to +12 dB), **Harmonic Mix** (0 to 100%).
 
-1. Open https://faustide.grame.fr
-2. Replace the editor contents with `Sunsetter.dsp`.
-3. Click run, pick an audio file or your mic as input, and turn the knobs.
+Drag a knob up or down to turn it (hold Shift for fine control), scroll over it, or
+double-click to reset it. Values appear above a knob while you drag it.
 
-## Get a real Audio Unit (no Xcode needed)
+## Presets
 
-1. Create a new **private** repo on GitHub.
-2. Upload everything in this folder. If Finder hides `.github`, create it on
-   GitHub instead: **Add file > Create new file**, name it
-   `.github/workflows/build.yml`, and paste in that file's contents.
-3. Open the **Actions** tab. The build starts on every push (or press **Run workflow**).
-   It takes about 10 minutes and ends by running Apple's `auval` validator on the AU.
-4. Open the finished run, download **Sunsetter-macOS**, and unzip it.
-5. Unzip `Sunsetter.component.zip` and move `Sunsetter.component` to
-   `~/Library/Audio/Plug-Ins/Components/`.
-6. Downloaded plugins are quarantined by macOS. Clear that once in Terminal:
+Factory presets come from [`assets/presets.csv`](assets/presets.csv) and appear in your
+DAW's preset menu. To add or change presets, open that file in any spreadsheet app
+(Numbers, Excel, Google Sheets), edit it, export it as CSV with the same name, and rebuild:
 
-   ```
-   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/Sunsetter.component
-   ```
+- One row per preset. The first column is the name shown in the DAW.
+- Leave a cell empty to use the default value.
+- Type cells take a name: Room, Plate, Hall, Lush or Shimmer.
+- Numbers are in the same units the knobs show (ms, %, dB).
 
-7. Restart your DAW (Logic rescans AUs on launch).
+## Building
 
-A VST3 is in the same download for DAWs that prefer it (`~/Library/Audio/Plug-Ins/VST3/`).
+Every push to GitHub builds and validates the plugin automatically
+(`.github/workflows/build.yml`). Download the result from the **Actions** tab.
 
-## Build locally instead (optional)
-
-Requires Xcode command line tools, CMake and Faust (`brew install cmake faust`):
+To build on a Mac instead, install Xcode command line tools, CMake and Faust
+(`brew install cmake faust`), then:
 
 ```
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-## Using the interface
+Bump `VERSION` in `CMakeLists.txt` with each release so DAWs rescan the plugin.
 
-Drag a knob up or down to turn it (hold Shift for fine control), scroll over it, or
-double-click to reset it to its default. Type knobs click between Room, Plate, Hall,
-Lush and Shimmer, and show the name underneath. Values appear above a knob while you
-drag it.
+## Project files
 
-## Controls
+| File | What it is |
+|---|---|
+| `Sunsetter.dsp` | The sound: every control, range and default (Faust language). |
+| `assets/` | Artwork, the Lexend font, and `presets.csv`. |
+| `Source/Layout.h` | Where each knob sits on the background. |
+| `Source/PluginEditor.*` | Draws the interface and handles the knobs. |
+| `Source/PluginProcessor.*`, `ParamCollector.h`, `faust-arch.h` | Connect the DSP to the DAW and load presets. Parameters are read from `Sunsetter.dsp` automatically. |
+| `CMakeLists.txt` | Build recipe. |
 
-Per band (L, LM, HM, H): **Type** (Room, Plate, Hall, Lush, Shimmer), **Pre-Delay**
-(0 to 500 ms), **Size**, **Decay** (about 0.3 s to 12 s), **Dry**, **Wet**.
-Global: **Harmonic Drive**, **Harmonic Gain**, **Harmonic Mix**.
-The crossover points are constants at the top of `Sunsetter.dsp`.
+## License
 
-## Licensing note
+Sunsetter is free software, released under the **GNU Affero General Public License v3**
+(see [`LICENSE`](LICENSE)). It is built with:
 
-The reverb engine (`re.jpverb`) is GPL and JUCE is AGPL for non-commercial use.
-Lexend is under the SIL Open Font License (`assets/Lexend-OFL.txt`), which allows embedding.
-That is fine for personal use. Selling the plugin would need a JUCE license
-and a non-GPL reverb.
+- [JUCE](https://juce.com), used under the AGPLv3.
+- The [Faust](https://faust.grame.fr) libraries. The reverb engine (`re.jpverb`, by Julian
+  Parker) is GPL2+; the other Faust library functions used are under permissive licenses.
+- The [Lexend](https://fonts.google.com/specimen/Lexend) font, under the SIL Open Font
+  License (`assets/Lexend-OFL.txt`).
+
+Sunsetter and 2182kHz are names of Jeremy Clark's 2182kHz project.

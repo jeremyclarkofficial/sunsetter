@@ -1,19 +1,19 @@
 // =============================================================================
 //  Sunsetter: Multi Band Reverb
-//  A rebuild of Jeremy Clark's Imagine Plugins design in Faust.
+//  A 2182kHz plugin by Jeremy Clark.
 //
-//  Signal flow (same as the original patch):
+//  Signal flow:
 //    Stereo In -> 4-band split (200 / 700 / 2000 Hz, 12 dB/oct)
-//              -> one reverb per band (L: Hall, LM: Lush, HM: Shimmer, H: Hall)
+//              -> one reverb per band (Room, Plate, Hall, Lush or Shimmer)
 //              -> sum -> Harmonic saturation (Drive / Gain / Mix) -> Stereo Out
 //
-//  Paste this whole file into https://faustide.grame.fr to hear it, then use
-//  the IDE's Export button to build an Audio Unit (see README).
+//  Paste this whole file into https://faustide.grame.fr to hear the DSP on its
+//  own. The plugin itself is built from this file by CMakeLists.txt (see README).
 // =============================================================================
 
 declare name        "Sunsetter";
 declare description "Multi Band Reverb";
-declare author      "Jeremy Clark";
+declare author      "2182kHz (Jeremy Clark)";
 declare version     "1.0";
 declare license     "GPL";   // jpverb (used below) is GPL2+
 
@@ -98,10 +98,10 @@ with {
 };
 
 bands = hgroup("[0]Bands", (
-          vgroup("[0]L",  band(2)),     // Hall
-          vgroup("[1]LM", band(3)),     // Lush
-          vgroup("[2]HM", band(4)),     // Shimmer
-          vgroup("[3]H",  band(2))))    // Hall
+          vgroup("[0]L",  band(0)),     // default Type for every band: Room
+          vgroup("[1]LM", band(0)),
+          vgroup("[2]HM", band(0)),
+          vgroup("[3]H",  band(0))))
         :> si.bus(2);
 
 // --------------------------------------------------------------- harmonic --
@@ -109,8 +109,8 @@ bands = hgroup("[0]Bands", (
 // odd harmonics of plain tanh, for a warmer "analog" character.
 harmonic = vgroup("[1]Harmonic", si.bus(2) <: (par(i, 2, sat), par(i, 2, *(1 - mix))) :> si.bus(2))
 with {
-    drive = hslider("[0]Harmonic Drive [style:knob][unit:%]", 40, 0, 100, 1) / 100;
-    gain  = hslider("[1]Harmonic Gain [style:knob][unit:dB]", -10.8, -24, 12, 0.1);
+    drive = hslider("[0]Harmonic Drive [style:knob][unit:%]", 0, 0, 100, 1) / 100;
+    gain  = hslider("[1]Harmonic Gain [style:knob][unit:dB]", -6, -24, 12, 0.1);
     mix   = hslider("[2]Harmonic Mix [style:knob][unit:%]", 100, 0, 100, 1) / 100 : si.smoo;
 
     pre   = ba.db2linear(drive * 24) : si.smoo;   // 0..+24 dB into the shaper

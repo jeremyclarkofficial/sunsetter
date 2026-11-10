@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Sunsetter VERSION 1.1.0)   # bump this whenever you rebuild, so DAWs rescan the plugin
+project(Sunsetter VERSION 1.2.0)   # bump this whenever you rebuild, so DAWs rescan the plugin
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
@@ -33,7 +33,8 @@ juce_add_binary_data(SunsetterAssets SOURCES
     assets/knob_orange_body.png
     assets/knob_orange_pointer.png
     assets/Lexend-Regular.ttf
-    assets/Lexend-SemiBold.ttf)
+    assets/Lexend-SemiBold.ttf
+    assets/presets.csv)
 
 # --- Plugin -------------------------------------------------------------------
 if(APPLE)
@@ -44,7 +45,7 @@ endif()
 
 juce_add_plugin(Sunsetter
     PRODUCT_NAME              "Sunsetter"
-    COMPANY_NAME              "Jeremy Clark"
+    COMPANY_NAME              "2182kHz"
     BUNDLE_ID                 com.jeremyclark.sunsetter
     PLUGIN_MANUFACTURER_CODE  Jclk
     PLUGIN_CODE               Snst
