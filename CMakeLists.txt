@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Sunsetter VERSION 1.0.0)
+project(Sunsetter VERSION 1.1.0)   # bump this whenever you rebuild, so DAWs rescan the plugin
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
@@ -12,21 +12,34 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(JUCE)
 
-# --- Faust -> C++ --------------------------------------------------------------
+# --- Faust: Sunsetter.dsp -> SunsetterDSP.h ------------------------------------
 find_program(FAUST faust REQUIRED)
-set(DSP       ${CMAKE_CURRENT_SOURCE_DIR}/Sunsetter.dsp)
-set(GENERATED ${CMAKE_CURRENT_BINARY_DIR}/FaustPluginProcessor.cpp)
+set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+file(MAKE_DIRECTORY ${GEN_DIR})
 add_custom_command(
-    OUTPUT  ${GENERATED}
-    COMMAND ${FAUST} -scn base_dsp -uim -i -a juce/juce-plugin.cpp -o ${GENERATED} ${DSP}
-    DEPENDS ${DSP}
+    OUTPUT  ${GEN_DIR}/SunsetterDSP.h
+    COMMAND ${FAUST} -i -cn SunsetterDSP
+            -a ${CMAKE_CURRENT_SOURCE_DIR}/Source/faust-arch.h
+            -o ${GEN_DIR}/SunsetterDSP.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/Sunsetter.dsp
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Sunsetter.dsp ${CMAKE_CURRENT_SOURCE_DIR}/Source/faust-arch.h
     COMMENT "Compiling Sunsetter.dsp with Faust")
+
+# --- Artwork and fonts --------------------------------------------------------
+juce_add_binary_data(SunsetterAssets SOURCES
+    assets/background.png
+    assets/knob_cream_body.png
+    assets/knob_cream_pointer.png
+    assets/knob_orange_body.png
+    assets/knob_orange_pointer.png
+    assets/Lexend-Regular.ttf
+    assets/Lexend-SemiBold.ttf)
 
 # --- Plugin -------------------------------------------------------------------
 if(APPLE)
     set(FORMATS AU VST3)
 else()
-    set(FORMATS VST3)
+    set(FORMATS VST3 Standalone)
 endif()
 
 juce_add_plugin(Sunsetter
@@ -43,12 +56,12 @@ juce_add_plugin(Sunsetter
     COPY_PLUGIN_AFTER_BUILD   FALSE
     FORMATS                   ${FORMATS})
 
-target_sources(Sunsetter PRIVATE ${GENERATED})
-# The Faust architecture includes both "JuceLibraryCode/JuceHeader.h" and
-# "../JuceLibraryCode/JuceHeader.h"; these two paths make both resolve to the shim.
-target_include_directories(Sunsetter PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/JuceLibraryCode)
+target_sources(Sunsetter PRIVATE
+    ${GEN_DIR}/SunsetterDSP.h
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp)
+
+target_include_directories(Sunsetter PRIVATE Source ${GEN_DIR})
 
 target_compile_definitions(Sunsetter PUBLIC
     JUCE_WEB_BROWSER=0
@@ -57,9 +70,10 @@ target_compile_definitions(Sunsetter PUBLIC
 
 target_link_libraries(Sunsetter
     PRIVATE
+        SunsetterAssets
         juce::juce_audio_utils
         juce::juce_audio_processors
-        juce::juce_gui_extra
+        juce::juce_gui_basics
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
