@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Sunsetter VERSION 1.2.0)   # bump this whenever you rebuild, so DAWs rescan the plugin
+project(Sunsetter VERSION 1.2.1)   # bump this whenever you rebuild, so DAWs rescan the plugin
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
