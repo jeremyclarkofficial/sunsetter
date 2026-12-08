@@ -1,25 +1,97 @@
-name: Build Sunsetter (macOS AU + VST3)
+name: Build Sunsetter
 
+# Runs on every push, by hand from the Actions tab, and when you publish a GitHub Release.
 on:
   push:
   workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write   # lets the "release" job attach installers to a GitHub Release
 
 jobs:
-  macos:
+  # ---------------------------------------------------------------------------
+  # 1. Turn Sunsetter.dsp into C++ once, so Mac and Windows build identical DSP.
+  # ---------------------------------------------------------------------------
+  dsp:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-
       - name: Install Faust
         run: brew install faust
+      - name: Generate SunsetterDSP.h
+        run: faust -i -cn SunsetterDSP -a Source/faust-arch.h -o SunsetterDSP.h Sunsetter.dsp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsp-header
+          path: SunsetterDSP.h
+
+  # ---------------------------------------------------------------------------
+  # 2. macOS: AU + VST3, universal (Apple Silicon + Intel).
+  #    If the Apple secrets are set, the plugins are signed with Developer ID,
+  #    packaged as an installer, notarized and stapled. Otherwise ad-hoc signed.
+  # ---------------------------------------------------------------------------
+  macos:
+    needs: dsp
+    runs-on: macos-15
+    env:
+      HAS_SIGNING: ${{ secrets.MACOS_CERTIFICATES_P12 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dsp-header
+          path: generated
+
+      - name: Read version
+        run: echo "VERSION=$(sed -nE 's/^project\(Sunsetter VERSION ([0-9.]+)\).*/\1/p' CMakeLists.txt)" >> "$GITHUB_ENV"
 
       - name: "Configure (universal binary: Apple Silicon + Intel)"
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+        run: >
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DSUNSETTER_DSP_HEADER="$GITHUB_WORKSPACE/generated/SunsetterDSP.h"
 
       - name: Build
         run: cmake --build build --config Release -j 4
 
-      - name: Ad-hoc sign for local use
+      - name: Set up signing certificates
+        if: env.HAS_SIGNING == 'true'
+        env:
+          MACOS_CERTIFICATES_P12: ${{ secrets.MACOS_CERTIFICATES_P12 }}
+          MACOS_CERTIFICATES_PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          echo "$MACOS_CERTIFICATES_P12" | base64 --decode > "$RUNNER_TEMP/certs.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certs.p12" -P "$MACOS_CERTIFICATES_PASSWORD" -A -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign:,productbuild: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certs.p12"
+
+          APP_ID=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -m1 "Developer ID Application" | sed -E 's/.*"(.*)"/\1/')
+          INSTALLER_ID=$(security find-identity -v "$KEYCHAIN" | grep -m1 "Developer ID Installer" | sed -E 's/.*"(.*)"/\1/')
+          if [ -z "$APP_ID" ]; then echo "::error::No 'Developer ID Application' certificate found in the .p12 file"; exit 1; fi
+          if [ -z "$INSTALLER_ID" ]; then echo "::error::No 'Developer ID Installer' certificate found in the .p12 file"; exit 1; fi
+          echo "Signing as: $APP_ID / $INSTALLER_ID"
+          echo "APP_ID=$APP_ID" >> "$GITHUB_ENV"
+          echo "INSTALLER_ID=$INSTALLER_ID" >> "$GITHUB_ENV"
+
+      - name: Sign plugins (Developer ID)
+        if: env.HAS_SIGNING == 'true'
+        run: |
+          cd build/Sunsetter_artefacts/Release
+          for b in AU/Sunsetter.component VST3/Sunsetter.vst3; do
+            codesign --force --deep --options runtime --timestamp --sign "$APP_ID" "$b"
+            codesign --verify --strict --verbose=2 "$b"
+          done
+
+      - name: Sign plugins (ad-hoc, no Apple secrets set)
+        if: env.HAS_SIGNING != 'true'
         run: |
           cd build/Sunsetter_artefacts/Release
           codesign --force --deep --sign - AU/Sunsetter.component
@@ -32,14 +104,121 @@ jobs:
           killall -9 AudioComponentRegistrar || true
           auval -v aufx Snst Jclk
 
-      - name: Package
+      - name: Build installer (.pkg)
+        if: env.HAS_SIGNING == 'true'
         run: |
-          mkdir dist
+          R=build/Sunsetter_artefacts/Release
+          mkdir -p pkg/au pkg/vst3 dist
+          cp -R "$R/AU/Sunsetter.component" pkg/au/
+          cp -R "$R/VST3/Sunsetter.vst3" pkg/vst3/
+          for part in au vst3; do
+            # stop the installer from "relocating" into an older copy elsewhere on disk
+            pkgbuild --analyze --root "pkg/$part" "pkg/$part.plist"
+            plutil -replace 0.BundleIsRelocatable -bool NO "pkg/$part.plist"
+          done
+          pkgbuild --root pkg/au --component-plist pkg/au.plist \
+            --install-location /Library/Audio/Plug-Ins/Components \
+            --identifier com.jeremyclark.sunsetter.au --version "$VERSION" pkg/Sunsetter-AU.pkg
+          pkgbuild --root pkg/vst3 --component-plist pkg/vst3.plist \
+            --install-location /Library/Audio/Plug-Ins/VST3 \
+            --identifier com.jeremyclark.sunsetter.vst3 --version "$VERSION" pkg/Sunsetter-VST3.pkg
+          productbuild --sign "$INSTALLER_ID" \
+            --package pkg/Sunsetter-AU.pkg --package pkg/Sunsetter-VST3.pkg \
+            "dist/Sunsetter-$VERSION-macOS.pkg"
+
+      - name: Notarize and staple the installer
+        if: env.HAS_SIGNING == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          PKG="dist/Sunsetter-$VERSION-macOS.pkg"
+          xcrun notarytool submit "$PKG" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" --wait --timeout 30m --output-format json > notary.json
+          cat notary.json
+          if ! grep -q '"status" *: *"Accepted"' notary.json; then
+            ID=$(sed -nE 's/.*"id" *: *"([^"]+)".*/\1/p' notary.json)
+            xcrun notarytool log "$ID" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" || true
+            echo "::error::Apple did not accept the notarization (see log above)"; exit 1
+          fi
+          xcrun stapler staple "$PKG"
+          spctl --assess --type install --verbose=2 "$PKG"
+
+      - name: Package zips
+        run: |
+          mkdir -p dist
           cd build/Sunsetter_artefacts/Release
-          ditto -c -k --keepParent AU/Sunsetter.component "$GITHUB_WORKSPACE/dist/Sunsetter.component.zip"
-          ditto -c -k --keepParent VST3/Sunsetter.vst3     "$GITHUB_WORKSPACE/dist/Sunsetter.vst3.zip"
+          ditto -c -k --keepParent AU/Sunsetter.component "$GITHUB_WORKSPACE/dist/Sunsetter-$VERSION-macOS-AU.zip"
+          ditto -c -k --keepParent VST3/Sunsetter.vst3     "$GITHUB_WORKSPACE/dist/Sunsetter-$VERSION-macOS-VST3.zip"
+
+      - name: Clean up keychain
+        if: always() && env.HAS_SIGNING == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
       - uses: actions/upload-artifact@v4
         with:
           name: Sunsetter-macOS
           path: dist/
+
+  # ---------------------------------------------------------------------------
+  # 3. Windows: VST3 (64-bit), checked with pluginval.
+  # ---------------------------------------------------------------------------
+  windows:
+    needs: dsp
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dsp-header
+          path: generated
+
+      - name: Read version
+        run: echo "VERSION=$(sed -nE 's/^project\(Sunsetter VERSION ([0-9.]+)\).*/\1/p' CMakeLists.txt)" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: cmake -B build -DSUNSETTER_DSP_HEADER="$GITHUB_WORKSPACE/generated/SunsetterDSP.h"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Validate with pluginval
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+          unzip -q pluginval.zip
+          ./pluginval.exe --strictness-level 5 --skip-gui-tests --validate-in-process \
+            "build/Sunsetter_artefacts/Release/VST3/Sunsetter.vst3"
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "build/Sunsetter_artefacts/Release/VST3/Sunsetter.vst3" `
+            -DestinationPath "dist/Sunsetter-$env:VERSION-Windows-VST3.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sunsetter-Windows
+          path: dist/
+
+  # ---------------------------------------------------------------------------
+  # 4. When you publish a GitHub Release, attach the installers to it.
+  # ---------------------------------------------------------------------------
+  release:
+    if: github.event_name == 'release'
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          pattern: Sunsetter-*
+          merge-multiple: true
+      - name: Attach files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" out/* --clobber --repo "${{ github.repository }}"
