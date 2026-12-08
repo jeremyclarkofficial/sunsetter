@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Sunsetter VERSION 1.2.1)   # bump this whenever you rebuild, so DAWs rescan the plugin
+project(Sunsetter VERSION 1.3.0)   # bump this whenever you rebuild, so DAWs rescan the plugin
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
@@ -13,17 +13,25 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 # --- Faust: Sunsetter.dsp -> SunsetterDSP.h ------------------------------------
-find_program(FAUST faust REQUIRED)
+# Normally Faust runs as part of the build. The GitHub workflow instead generates the
+# header once and passes it in with -DSUNSETTER_DSP_HEADER=..., so the Mac and Windows
+# builds use identical DSP code (and Windows doesn't need Faust installed).
 set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${GEN_DIR})
-add_custom_command(
-    OUTPUT  ${GEN_DIR}/SunsetterDSP.h
-    COMMAND ${FAUST} -i -cn SunsetterDSP
-            -a ${CMAKE_CURRENT_SOURCE_DIR}/Source/faust-arch.h
-            -o ${GEN_DIR}/SunsetterDSP.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/Sunsetter.dsp
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Sunsetter.dsp ${CMAKE_CURRENT_SOURCE_DIR}/Source/faust-arch.h
-    COMMENT "Compiling Sunsetter.dsp with Faust")
+set(SUNSETTER_DSP_HEADER "" CACHE FILEPATH "Pre-generated SunsetterDSP.h (skips running Faust)")
+if(SUNSETTER_DSP_HEADER)
+    configure_file(${SUNSETTER_DSP_HEADER} ${GEN_DIR}/SunsetterDSP.h COPYONLY)
+else()
+    find_program(FAUST faust REQUIRED)
+    add_custom_command(
+        OUTPUT  ${GEN_DIR}/SunsetterDSP.h
+        COMMAND ${FAUST} -i -cn SunsetterDSP
+                -a ${CMAKE_CURRENT_SOURCE_DIR}/Source/faust-arch.h
+                -o ${GEN_DIR}/SunsetterDSP.h
+                ${CMAKE_CURRENT_SOURCE_DIR}/Sunsetter.dsp
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Sunsetter.dsp ${CMAKE_CURRENT_SOURCE_DIR}/Source/faust-arch.h
+        COMMENT "Compiling Sunsetter.dsp with Faust")
+endif()
 
 # --- Artwork and fonts --------------------------------------------------------
 juce_add_binary_data(SunsetterAssets SOURCES
@@ -39,6 +47,8 @@ juce_add_binary_data(SunsetterAssets SOURCES
 # --- Plugin -------------------------------------------------------------------
 if(APPLE)
     set(FORMATS AU VST3)
+elseif(WIN32)
+    set(FORMATS VST3)
 else()
     set(FORMATS VST3 Standalone)
 endif()
